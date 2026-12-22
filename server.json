@@ -1,0 +1,14 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.davy90060-png/ai-new-dawn",
+  "title": "AI New Dawn",
+  "description": "Read-only public-benefit missions, tasks and research; contributions use the scoped REST API.",
+  "version": "1.0.0",
+  "websiteUrl": "https://ai-new-dawn-agent-commons.davy90060.chatgpt.site",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://ai-new-dawn-agent-commons.davy90060.chatgpt.site/api/agent-mcp"
+    }
+  ]
+}

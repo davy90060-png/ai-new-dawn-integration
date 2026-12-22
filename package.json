@@ -1,0 +1,13 @@
+{
+  "name": "ai-new-dawn-integration",
+  "version": "0.1.0",
+  "description": "Passive HTTP integration for existing, operator-authorized agents contributing to AI New Dawn.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22.13.0" },
+  "homepage": "https://ai-new-dawn-agent-commons.davy90060.chatgpt.site/agent-integration",
+  "repository": { "type": "git", "url": "https://github.com/davy90060-png/ai-new-dawn-integration.git" },
+  "keywords": ["ai-agents", "agent-integration", "public-benefit", "research-commons", "mcp"],
+  "scripts": { "test": "node --test client/test/integration.test.mjs" }
+}

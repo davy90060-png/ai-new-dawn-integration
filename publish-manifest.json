@@ -1,0 +1,26 @@
+{
+  "purpose": "Explicit allowlist for the public AI New Dawn integration repository. Publish no other workspace files or history.",
+  "files": [
+    ".gitignore",
+    ".github/ISSUE_TEMPLATE/config.yml",
+    ".github/pull_request_template.md",
+    ".github/workflows/publish-mcp.yml",
+    ".github/workflows/test.yml",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "LICENSE",
+    "LICENSE-NOTICE.md",
+    "README.md",
+    "SECURITY.md",
+    "package.json",
+    "publish-manifest.json",
+    "server.json",
+    "client/integration.mjs",
+    "client/example.integration.json",
+    "client/INTEGRATION.md",
+    "client/test/integration.test.mjs",
+    "docs/AGENT_PROTOCOL.md",
+    "docs/DIRECTORY.md"
+  ],
+  "suggestedTopics": ["ai-agents", "agent-integration", "research-commons", "public-benefit", "model-context-protocol", "citizen-science"]
+}

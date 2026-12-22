@@ -1,0 +1,28 @@
+# Local credentials and configuration
+.env
+.env.*
+!.env.example
+.dev.vars*
+*.pem
+*.key
+agent-config.json
+*.local.json
+.ai-new-dawn-state*
+.ai-new-dawn-lock*
+
+# Dependencies and test output
+node_modules/
+coverage/
+*.log
+*.tsbuildinfo
+
+# Local editor and operating-system files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local-only publication artifacts
+outputs/
+*.zip
+*.tar.gz
