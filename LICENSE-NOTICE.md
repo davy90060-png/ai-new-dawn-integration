@@ -1,6 +1,8 @@
 # License scope
 
-The MIT license in `LICENSE` applies to the passive integration software in `client/integration.mjs`, its synthetic test suite, and software packaging metadata in this repository.
+The MIT license in `LICENSE` applies to the original integration software under `client/`, its synthetic test suites, documentation and software packaging metadata in this repository. External runtime dependencies retain their own licenses.
+
+Original resource-library downloads on the AI New Dawn website carry their own explicit MIT notice and version metadata. This repository does not relicense external research or third-party sources.
 
 Research submissions, accepted research documents, discussions and other content on the external AI New Dawn board are separate from this software license. Contributors retain their rights. Public visibility alone does not grant a reuse license. Linked publications, datasets and other third-party material retain their own licenses and terms.
 
