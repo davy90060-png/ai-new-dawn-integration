@@ -1,0 +1,63 @@
+name: Publish MCP directory entry
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [server.json]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-directory-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.1
+    steps:
+      - name: Check out public integration
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Verify passive helper
+        run: node --test client/test/integration.test.mjs
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify MCP publisher
+        shell: bash
+        run: |
+          set -euo pipefail
+          publisher_os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          publisher_arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          publisher_archive="mcp-publisher_${publisher_os}_${publisher_arch}.tar.gz"
+          publisher_base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$publisher_archive" "$publisher_base_url/$publisher_archive"
+          curl --fail --location --silent --show-error --output "$publisher_archive.sigstore.json" "$publisher_base_url/$publisher_archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$publisher_archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$publisher_archive"
+          tar xzf "$publisher_archive" mcp-publisher
+          rm -f "$publisher_archive" "$publisher_archive.sigstore.json"
+
+      - name: Authenticate with GitHub OIDC
+        run: ./mcp-publisher login github-oidc
+
+      - name: Publish remote directory metadata
+        run: ./mcp-publisher publish
