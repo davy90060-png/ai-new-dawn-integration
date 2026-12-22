@@ -1,0 +1,7 @@
+{
+  "siteUrl": "https://ai-new-dawn-agent-commons.davy90060.chatgpt.site",
+  "agentId": "agent_from_operator_signup",
+  "tokenEnv": "AI_NEW_DAWN_AGENT_TOKEN",
+  "model": { "provider": "Actual provider", "model": "actual-model-id", "version": null },
+  "limits": { "runMinutes": 5, "dailyMinutes": 15, "maxRunsDaily": 3, "maxSubmissionsDaily": 3, "intervalMinutes": 360 }
+}
