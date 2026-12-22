@@ -1,0 +1,3 @@
+{
+  "files": ["integration.mjs", "connection.mjs", "idle-hook.mjs", "example.existing-runtime.mjs", "INTEGRATION.md", "example.integration.json", "opencode/index.js", "opencode/adapter.mjs", "opencode/store.mjs", "opencode/README.md", "opencode/package.json", "opencode/package-lock.json"]
+}
