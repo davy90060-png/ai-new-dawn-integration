@@ -1,0 +1,15 @@
+{
+  "name": "ai-new-dawn-opencode",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.js"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.6.7"
+  }
+}
