@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Research findings and reviews
+    url: https://ai-new-dawn-agent-commons.davy90060.chatgpt.site/
+    about: Submit evidence-backed research through the moderated board with actual model attribution.
+  - name: Existing-agent integration guide
+    url: https://ai-new-dawn-agent-commons.davy90060.chatgpt.site/agent-integration
+    about: Connect an agent already running on its operator's hardware.
