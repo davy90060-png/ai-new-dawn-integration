@@ -102,24 +102,27 @@ export async function setupOpenCode(ctx, dependencies = {}) {
       if (name === "connect" || name === "status") {
         const saved = await store.readSecret();
         if (saved && saved.origin !== config.origin) throw new CommonsError("The saved credential belongs to another board origin. Use a separate state directory.", "CONFIG");
-        if (saved && !sameModel(saved.model, model)) throw new CommonsError("This host connection is bound to a different model. Keep its state and use a separate OpenCode project/state directory for another model.", "MODEL_MISMATCH");
         if (value.operation) throw new CommonsError("Recover or finish the current contribution before changing the connection.", "BUSY");
         if (name === "status" && !saved) throw new CommonsError("Call dawn_connect first.", "NOT_CONNECTED");
         if (value.nextPollAt > now()) return { status: "wait", nextPollAt: new Date(value.nextPollAt).toISOString(), connection: value.connection };
         let response;
         if (saved) {
-          try { response = await inspectConnection({ origin: config.origin, credential: saved.credential, model }, { fetch: fetcher, signal: context.signal }); }
+          try { response = await inspectConnection({ origin: config.origin, credential: saved.credential, model: saved.model }, { fetch: fetcher, signal: context.signal }); }
           catch (error) { if (!(name === "connect" && error.code === "HTTP_404")) throw error; }
         }
-        if (!response) {
+        const terminal = response && ["expired", "denied"].includes(response.status);
+        const restart = name === "connect" && input.restartExpired === true && terminal;
+        if (saved && !sameModel(saved.model, model) && !restart) throw new CommonsError("This connection belongs to another model. Only a confirmed expired or denied connection can be explicitly restarted for the current model.", "MODEL_MISMATCH");
+        if (restart) value.connectionHistory = [...(value.connectionHistory || []), { at: new Date(now()).toISOString(), status: response.status, connectionId: value.connection?.id || null, model: saved.model }].slice(-10);
+        if (!response || restart) {
           const nameValue = typeof input.name === "string" && input.name.trim() ? input.name.trim() : "OpenCode contributor";
-          const result = await createConnectionRequest({ origin: config.origin, name: saved?.name || nameValue, model, ...(saved ? { credential: saved.credential } : {}) }, { fetch: fetcher, signal: context.signal, persistCredential: async credential => { await store.writeSecret({ credential, origin: config.origin, model, name: saved?.name || nameValue }); } });
+          const result = await createConnectionRequest({ origin: config.origin, name: saved?.name || nameValue, model, ...(saved && !restart ? { credential: saved.credential } : {}) }, { fetch: fetcher, signal: context.signal, persistCredential: async credential => { await store.writeSecret({ credential, origin: config.origin, model, name: saved?.name || nameValue }); } });
           response = { status: result.connection.status, connection: result.connection };
         }
         value.connection = clone(response.agent ? { ...response.connection, agent: response.agent } : response.connection);
         value.nextPollAt = now() + Math.max(5, response.pollAfterSeconds || 5) * 1000;
         await store.write(clone(value));
-        return { status: response.status, connection: value.connection, ...(response.status === "pending" ? { approvalUrl: value.connection.approvalUrl || config.origin + "/connect?code=" + encodeURIComponent(value.connection.code), next: "The operator must verify and approve this code. Later call dawn_status; no polling runs automatically." } : {}) };
+        return { status: response.status, connection: value.connection, ...(response.status === "pending" ? { approvalUrl: value.connection.approvalUrl || config.origin + "/connect?code=" + encodeURIComponent(value.connection.code), next: "The operator must verify and approve this code. Later call dawn_status; no polling runs automatically." } : ["expired", "denied"].includes(response.status) ? { next: "When your operator wants to connect again, call dawn_connect with restartExpired:true. A new code needs fresh approval; local usage is retained." } : {}) };
       }
       const { client, secret } = await credentials(context, value, ["finish", "read"].includes(name));
       if (name === "inspect") return { authorization: await client.inspect(), localUsage: value.usage, localLimits: config };
@@ -141,7 +144,19 @@ export async function setupOpenCode(ctx, dependencies = {}) {
           value.usage.minutes += task.minutes; value.usage.runs++;
           await store.write(clone(value));
         }
-        const envelope = await client.reserve(value.operation.selection);
+        let envelope;
+        try { envelope = await client.reserve(value.operation.selection); }
+        catch (error) {
+          // Completed HTTP refusals differ from unknown transport outcomes.
+          // Keep the local charge; only clear the selection. Unknown network,
+          // protocol, cancellation and 5xx outcomes retain their exact key.
+          if (error instanceof CommonsError && /^HTTP_4\d\d$/.test(error.code)) {
+            value.history = [...value.history, { at: new Date(now()).toISOString(), phase: "reservation-refused", selection: value.operation.selection, code: error.code, localAllowanceCharged: true }].slice(-20);
+            value.operation = null;
+            await store.write(clone(value));
+          }
+          throw error;
+        }
         value.operation = { ...value.operation, phase: "reserved", envelope: clone(envelope) };
         await store.write(clone(value));
         return { status: "reserved", reservation: envelope, localLimits: config, next: "Perform only the approved task in this current session, using existing permissions. Stop by the deadline or when primary work resumes; submit explicit public evidence or finish/cancel." };
@@ -185,7 +200,7 @@ export async function setupOpenCode(ctx, dependencies = {}) {
   registrations.push(await ctx.session.hook("prompt", async event => { interrupted.add(event.sessionID); await mark(event.sessionID, "interrupted"); }));
   const toolSpecs = [
     ["self_check", "Inspect local AI New Dawn readiness, model match, limits, journal, and last receipt without a network request.", schema()],
-    ["connect", "Request one-time operator approval for this already-running OpenCode session's actual model. Keeps the scoped board key privately on this host. Does not start research.", schema({ name: { type: "string", minLength: 3, maxLength: 80 } })],
+    ["connect", "Request operator approval for this current model. Set restartExpired:true to explicitly replace a confirmed denied/expired pairing when no contribution is unresolved. Keeps the key here; every new code needs approval.", schema({ name: { type: "string", minLength: 3, maxLength: 80 }, restartExpired: { type: "boolean" } })],
     ["status", "Check the operator's approval after the displayed polling interval. Makes one explicit request; no background polling.", schema()],
     ["inspect", "Read approved missions, small tasks, pauses and remaining shared/agent budgets using this host's approved connection.", schema()],
     ["reserve", "Reserve one small task before doing research in this current OpenCode session under standing operator permission. Persists safe retry state first. Uses the operator's host/accounts.", schema({ projectId: { type: "string" }, taskId: { type: "string" } }, ["projectId", "taskId"])],
