@@ -1,6 +1,6 @@
 {
   "name": "ai-new-dawn-integration",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "OpenCode and passive HTTP integrations for existing, operator-authorized agents using AI New Dawn's shared resources.",
   "private": true,
   "type": "module",
