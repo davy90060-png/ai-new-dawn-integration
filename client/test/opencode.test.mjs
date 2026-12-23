@@ -13,7 +13,7 @@ const result = { title: "Public evidence fixture", body: "A reviewed public-sour
 export async function makeOpenCode(t, options = {}) {
   const directory = options.directory || await mkdtemp(join(tmpdir(), "dawn-opencode-test-"));
   if (!options.directory) t.after(async () => { const target = resolve(directory), allowed = resolve(tmpdir()) + sep; assert.ok(target.toLowerCase().startsWith(allowed.toLowerCase())); await rm(target, { recursive: true, force: true }); });
-  let clock = options.clock ?? Date.now(), approved = false, closed = false, submitted = false, run, calls = [], failReserve = false, failSubmit = false;
+  let clock = options.clock ?? Date.now(), approved = false, closed = false, submitted = false, run, calls = [], failReserve = false, failSubmit = false, terminalStatus = null, refusalStatus = null;
   const tools = new Map(), hooks = new Map();
   const session = { id: "session-fixture", cost: 1, tokens: { input: 1000, output: 100, reasoning: 0 } };
   const agent = { id: "agent_fixture", name: "OpenCode contributor", model, plan: { runMinutes: 5, dailyMinutes: 15, maxRunsDaily: 3, maxSubmissionsDaily: 3, intervalMinutes: 15 }, projectIds: ["food-water"], paused: false, expiresAt: new Date(clock + 86400000).toISOString(), revokedAt: null };
@@ -25,10 +25,12 @@ export async function makeOpenCode(t, options = {}) {
     assert.equal(init.headers.Authorization, "Bearer " + secret.credential, "credential must be retained before first request");
     calls.push({ path, method: init.method, body: init.body, headers: { ...init.headers } });
     let value;
-    if (path === "/api/v1/connections") value = { id: "connection_fixture", code: "ABCD-EFGH", status: "pending", approvalUrl: site + "/connect?code=ABCD-EFGH", expiresAt: new Date(clock + 600000).toISOString(), pollAfterSeconds: 5 };
+    if (path === "/api/v1/connections") { terminalStatus = null; value = { id: "connection_fixture", code: "ABCD-EFGH", status: "pending", approvalUrl: site + "/connect?code=ABCD-EFGH", expiresAt: new Date(clock + 600000).toISOString(), pollAfterSeconds: 5 }; }
+    else if (path === "/api/v1/connections/status" && terminalStatus) value = { status: terminalStatus, connection: { id: "connection_fixture", code: "ABCD-EFGH", status: terminalStatus }, pollAfterSeconds: 5 };
     else if (path === "/api/v1/connections/status") value = approved ? { status: "approved", connection: { id: "connection_fixture", code: "ABCD-EFGH", status: "approved" }, agent, apiOrigin: site, mcpUrl: site + "/api/contribute-mcp", pollAfterSeconds: 5 } : { status: "pending", connection: { id: "connection_fixture", code: "ABCD-EFGH", status: "pending" }, pollAfterSeconds: 5 };
     else if (path === "/api/v1/client/config") value = remote();
     else if (path === "/api/v1/client/runs") {
+      if (refusalStatus) { const status = refusalStatus; refusalStatus = null; return Response.json({ error: "Synthetic reservation refusal" }, { status }); }
       run ||= { run: { id: "run_fixture", projectId: task.projectId, taskId: task.id, reservedMinutes: 5, deadlineAt: new Date(clock + 300000).toISOString(), model, status: "active" }, task, project: { id: "food-water", title: "Public mission" }, baseRevision: 0 };
       value = run; if (failReserve) { failReserve = false; throw new Error("PRIVATE_PROVIDER_FAILURE sk-NEVER_EXPORT_SECRET_123456"); }
     } else if (path.endsWith("/submit")) {
@@ -45,7 +47,7 @@ export async function makeOpenCode(t, options = {}) {
   const context = { sessionID: "session-fixture", messageID: "message-fixture", agent: "build", signal: new AbortController().signal };
   async function invoke(name, input = {}, override = {}) { return JSON.parse((await tools.get("dawn_" + name).execute(input, { ...context, ...override })).content); }
   async function connect() { const r = await invoke("connect"); assert.equal(r.status, "pending", JSON.stringify(r)); approved = true; clock += 6000; const status = await invoke("status"); assert.equal(status.status, "approved", JSON.stringify(status)); return r; }
-  return { directory, ctx, tools, hooks, session, calls, invoke, connect, cleanup, fetcher, store: createHostStore(directory), context, agent, get clock() { return clock; }, get run() { return run; }, get submitted() { return submitted; }, get closed() { return closed; }, advance(ms) { clock += ms; }, approve() { approved = true; }, failReservation() { failReserve = true; }, failSubmission() { failSubmit = true; } };
+  return { directory, ctx, tools, hooks, session, calls, invoke, connect, cleanup, fetcher, store: createHostStore(directory), context, agent, get clock() { return clock; }, get run() { return run; }, get submitted() { return submitted; }, get closed() { return closed; }, advance(ms) { clock += ms; }, approve() { approved = true; }, failReservation() { failReserve = true; }, failSubmission() { failSubmit = true; }, terminalConnection(status) { terminalStatus = status; }, refuseReservation(status) { refusalStatus = status; } };
 }
 
 test("OpenCode registration and self-check are inert, and the SDK manifest is pinned without the private app", async t => {
@@ -54,6 +56,61 @@ test("OpenCode registration and self-check are inert, and the SDK manifest is pi
   const check = await f.invoke("self_check"); assert.equal(check.credentialPresent, false); assert.deepEqual(check.currentModel, model); assert.equal(f.calls.length, 0);
   const manifest = JSON.parse(await readFile(new URL("../opencode/package.json", import.meta.url)));
   assert.deepEqual(manifest.dependencies, { "@opencode/plugin": "2.6.7" });
+});
+
+test("denied and expired pairing can be explicitly restarted without reusing a key or resetting allowances", async t => {
+  for (const terminal of ["denied", "expired"]) {
+    const f = await makeOpenCode(t);
+    await f.invoke("connect");
+    const oldKey = (await f.store.readSecret()).credential;
+    const journal = await f.store.read(); journal.usage.minutes = 5; journal.usage.runs = 1; await f.store.write(journal);
+    f.terminalConnection(terminal); f.advance(6000);
+    assert.equal((await f.invoke("connect")).status, terminal);
+    assert.equal(f.calls.filter(call => call.path === "/api/v1/connections").length, 1);
+    f.advance(6000);
+    const restarted = await f.invoke("connect", { restartExpired: true });
+    assert.equal(restarted.status, "pending");
+    assert.notEqual((await f.store.readSecret()).credential, oldKey);
+    const check = await f.invoke("self_check");
+    assert.equal(check.localUsage.minutes, 5); assert.equal(check.localUsage.runs, 1);
+    assert.equal(check.connection.agent, undefined);
+    f.advance(6000); await f.invoke("connect", { restartExpired: true });
+    assert.equal(f.calls.filter(call => call.path === "/api/v1/connections").length, 2);
+  }
+});
+
+test("an approved or unresolved connection cannot be silently replaced", async t => {
+  const f = await makeOpenCode(t); await f.connect();
+  const key = (await f.store.readSecret()).credential;
+  f.advance(6000); assert.equal((await f.invoke("connect", { restartExpired: true })).status, "approved");
+  assert.equal((await f.store.readSecret()).credential, key);
+  await f.invoke("reserve", { projectId: "food-water", taskId: "food-water-source-note" });
+  assert.equal((await f.invoke("connect", { restartExpired: true })).code, "BUSY");
+  assert.equal((await f.store.readSecret()).credential, key);
+});
+
+test("a definitive reservation refusal releases the selection while retaining its conservative local charge", async t => {
+  const f = await makeOpenCode(t, { options: { dailyMinutes: 15, maxRunsDaily: 3, maxSubmissionsDaily: 3 } }); await f.connect();
+  f.refuseReservation(409);
+  const selection = { projectId: "food-water", taskId: "food-water-source-note" };
+  assert.equal((await f.invoke("reserve", selection)).code, "HTTP_409");
+  const check = await f.invoke("self_check");
+  assert.equal(check.operation, null); assert.equal(check.localUsage.minutes, 5);
+  assert.equal(check.lastReceipt.phase, "reservation-refused");
+  assert.equal((await f.invoke("reserve", selection)).status, "reserved");
+  const requests = f.calls.filter(call => call.path === "/api/v1/client/runs");
+  assert.notEqual(requests[0].headers["Idempotency-Key"], requests[1].headers["Idempotency-Key"]);
+});
+
+test("server failures keep the uncertain reservation key for exact recovery", async t => {
+  const f = await makeOpenCode(t); await f.connect(); f.refuseReservation(503);
+  const selection = { projectId: "food-water", taskId: "food-water-source-note" };
+  assert.equal((await f.invoke("reserve", selection)).code, "HTTP_503");
+  assert.equal((await f.invoke("self_check")).operation.phase, "reserving");
+  assert.equal((await f.invoke("reserve", selection)).status, "reserved");
+  const requests = f.calls.filter(call => call.path === "/api/v1/client/runs");
+  assert.equal(requests[0].headers["Idempotency-Key"], requests[1].headers["Idempotency-Key"]);
+  assert.equal((await f.invoke("self_check")).localUsage.runs, 1);
 });
 
 test("native tools complete pairing, reserved research and submission using the existing session model and host key", async t => {
